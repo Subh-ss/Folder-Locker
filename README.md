@@ -38,8 +38,8 @@ To keep system changes minimal, only `python3-nautilus` is installed via `apt`; 
 sudo apt update && sudo apt install -y python3-nautilus
 
 # 2. Clone and install into an isolated virtual environment
-git clone https://github.com/Subh-ss/folder-locker.git
-cd folder-locker
+git clone https://github.com/Subh-ss/Folder-Locker.git
+cd Folder-Locker
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install --no-build-isolation --no-deps -e .
 
