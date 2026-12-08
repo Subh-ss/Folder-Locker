@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "folder-locker"
+version = "0.1.0"
+description = "Ubuntu folder locker with Argon2id + AES-256-GCM vault encryption and automatic re-lock on directory exit"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=41.0",
+    "PyNaCl>=1.5",
+]
+
+[project.scripts]
+folder-locker = "folder_locker.cli:main"
+folder-locker-ui = "folder_locker.ui_prompt:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
