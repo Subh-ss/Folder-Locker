@@ -26,32 +26,26 @@ A lightweight, native-feeling Ubuntu folder locker that integrates directly into
 Tested on **Ubuntu 26.04 LTS (GNOME Nautilus 50.2)** with Python 3.11+:
 
 - `python3-nautilus` (system package required so Ubuntu Files can load Python extensions)
-- `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4 & Libadwaita)
-- `cryptography>=41.0` and `PyNaCl>=1.5` (pre-installed on Ubuntu desktop via `python3-cryptography` / `python3-nacl`, or installed into `.venv`)
+- `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4 & Libadwaita bindings)
+- `cryptography>=41.0` and `PyNaCl>=1.5` (installed directly inside `.venv`)
 
 ## Installation
 
-To keep system changes minimal, only `python3-nautilus` is installed via `apt`; the app runs in an isolated `.venv` and installs user integrations into `~/.local`:
+To keep system changes minimal, only `python3-nautilus` is installed via `apt`; all Python dependencies (`cryptography`, `PyNaCl`, and `folder-locker`) are installed directly inside `.venv` and user integrations go into `~/.local`:
 
 ```bash
 # 1. Install Nautilus Python extension support
 sudo apt update && sudo apt install -y python3-nautilus
 
-# 2. Clone and install into an isolated virtual environment
+# 2. Clone and install everything into an isolated virtual environment (.venv)
 git clone https://github.com/Subh-ss/Folder-Locker.git
 cd Folder-Locker
 python3 -m venv --system-site-packages .venv
-.venv/bin/pip install --no-build-isolation --no-deps -e .
+.venv/bin/pip install --ignore-installed -e .
 
 # 3. Install context menu, MIME type, padlock badge, and desktop association (~/.local)
 ./scripts/install_integrations.sh
 nautilus -q
-```
-
-If `python3-cryptography` or `python3-nacl` are not installed on your distro, install them inside `.venv`:
-
-```bash
-.venv/bin/pip install cryptography PyNaCl
 ```
 
 ## Usage
