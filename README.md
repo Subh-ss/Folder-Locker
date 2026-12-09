@@ -31,17 +31,18 @@ python -m venv .venv
 
 # 3. Register File Explorer context menus, .locked icon, and double-click handler (HKCU)
 .\.venv\Scripts\python.exe scripts\install_windows.py
+cd ..
 ```
 
 ## Updating an Existing Installation
 
-To update an already-installed copy on Windows (without uninstalling or losing File Explorer integration), run this inside your existing `S-Locker` directory in PowerShell:
+To update an already-installed copy on Windows (without uninstalling or losing File Explorer integration), run in PowerShell:
 
 ```powershell
-git pull origin windows; .\.venv\Scripts\pip.exe install -e .; .\.venv\Scripts\python.exe scripts\install_windows.py
+cd S-Locker; git pull origin windows; .\.venv\Scripts\pip.exe install -e .; .\.venv\Scripts\python.exe scripts\install_windows.py; cd ..
 ```
 
-*(After pulling this version once, you can also run `.\.venv\Scripts\python.exe scripts\update_windows.py` for future updates.)*
+*(After pulling this version once, you can also run `cd S-Locker; .\.venv\Scripts\python.exe scripts\update_windows.py; cd ..` for future updates.)*
 
 ## Usage
 
@@ -53,20 +54,19 @@ git pull origin windows; .\.venv\Scripts\pip.exe install -e .; .\.venv\Scripts\p
 ### From PowerShell / CLI
 ```powershell
 # Lock a folder or file
-.\.venv\Scripts\s-locker.exe lock C:\Users\You\Documents\Private
+cd S-Locker; .\.venv\Scripts\s-locker.exe lock C:\Users\You\Documents\Private; cd ..
 
 # Open temporarily (re-locks automatically when closed)
-.\.venv\Scripts\s-locker.exe open C:\Users\You\Documents\Private.locked
+cd S-Locker; .\.venv\Scripts\s-locker.exe open C:\Users\You\Documents\Private.locked; cd ..
 
 # Unlock permanently
-.\.venv\Scripts\s-locker.exe unlock C:\Users\You\Documents\Private.locked
+cd S-Locker; .\.venv\Scripts\s-locker.exe unlock C:\Users\You\Documents\Private.locked; cd ..
 ```
 
 ## Running Tests
 
 ```powershell
-$env:PYTHONPATH="src"
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+cd S-Locker; $env:PYTHONPATH="src"; .\.venv\Scripts\python.exe -m unittest discover -s tests -v; cd ..
 ```
 
 ## Uninstallation
