@@ -66,6 +66,27 @@ class CryptoAndVaultTests(unittest.TestCase):
             for rel, expected in samples.items():
                 self.assertEqual((restored / rel).read_bytes(), expected)
 
+    def test_lock_and_unlock_single_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            secret_file = root / "contract.pdf"
+            payload = b"%PDF-1.7\nSingle file payload" * 500
+            secret_file.write_bytes(payload)
+
+            vault_path = lock_folder(secret_file, "FilePass!")
+            self.assertTrue(vault_path.is_file())
+            self.assertEqual(vault_path.name, "contract.pdf.locked")
+            self.assertFalse(secret_file.exists())
+
+            info = inspect_vault(vault_path)
+            self.assertEqual(info.entry_type, "file")
+            self.assertEqual(info.folder_name, "contract.pdf")
+
+            restored = unlock_folder(vault_path, "FilePass!")
+            self.assertEqual(restored, secret_file)
+            self.assertTrue(restored.is_file())
+            self.assertEqual(restored.read_bytes(), payload)
+
     def test_tampered_ciphertext_fails_integrity_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

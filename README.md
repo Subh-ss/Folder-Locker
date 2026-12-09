@@ -1,118 +1,83 @@
-# S-Locker for Ubuntu
+# S-Locker for Windows (`windows` branch)
 
-A lightweight, native-feeling Ubuntu folder locker that integrates directly into **Ubuntu Files (GNOME Nautilus)**—adding **Lock Folder** / **Unlock Folder** to the right-click menu, a clean bottom-right padlock emblem on locked folders, and **automatic re-locking when you exit a temporarily opened folder**.
+A lightweight, native-feeling Windows 10/11 folder and file locker that integrates directly into **Windows File Explorer**—adding **Lock Folder** / **Lock File** and **Unlock with S-Locker** to the right-click menu, a padlock icon on `.locked` vaults, Windows Security authentication prompts, and **automatic re-locking when you exit a temporarily opened folder or file**.
+
+> **Cross-platform compatible:** `.locked` vaults created on Ubuntu (`main` branch) unlock seamlessly on Windows (`windows` branch), and folders locked on Windows unlock seamlessly on Ubuntu.
 
 ## Features
 
-- **Native Files Context Menu:** Adds **Lock Folder** (and **Unlock Folder** for locked vaults) directly above **Properties** in Ubuntu Files.
-- **Minimal Padlock Emblem:** Displays only a small padlock badge (`emblem-readonly`) in the bottom-right corner of locked folders.
-- **Any File Type & Size:** Encrypts folders containing `.ppt`, `.docx`, `.pdf`, `.img`, `.jpg`, `.jpeg`, `.exe`, videos, dotfiles, and nested subdirectories via streaming 64 KiB chunks.
-- **Strong Authenticated Encryption:** Uses **Argon2id** (`PyNaCl` / `libsodium`) for password key derivation and **AES-256-GCM** (`cryptography`) with per-chunk nonces and authenticated headers.
-- **Temporary Access with Auto Re-Lock:** Double-clicking a `.locked` folder opens it temporarily after password verification and **automatically re-locks** when you leave the folder in Files (waiting safely if a file inside—like a PDF or video—is still open in another app). Any edits made while inside are re-encrypted back into the `.locked` vault.
-- **Zero Idle RAM Footprint:** No persistent background daemon—the temporary session monitor starts only when opening a locked folder and exits cleanly once all sessions re-lock.
-
-## Architecture
-
-- [`src/folder_locker/crypto.py`](src/folder_locker/crypto.py) — Argon2id key derivation (`derive_key`), versioned `FLCKV1` authenticated header, chunked streaming `AES-256-GCM` encryption/decryption, and in-memory key zeroing (`zero_buffer`).
-- [`src/folder_locker/vault.py`](src/folder_locker/vault.py) — Safe `tar` streaming pack/unpack (`lock_folder`, `unlock_folder`), path-traversal protection, tree change fingerprinting, and temporary session lifecycle helpers.
-- [`src/folder_locker/proc_watch.py`](src/folder_locker/proc_watch.py) — Pure-Python `/proc/<pid>/fd`, `/proc/<pid>/cwd`, and Nautilus `inotify` watcher to detect directory exit without prematurely locking open files.
-- [`src/folder_locker/session_daemon.py`](src/folder_locker/session_daemon.py) — UNIX-socket JSON-RPC session manager with automatic exit-based re-lock and idle shutdown (`idle_exit_seconds=5.0`).
-- [`src/folder_locker/ui_prompt.py`](src/folder_locker/ui_prompt.py) — Minimal GTK4 + Libadwaita authentication prompt (`s-locker-ui`) styled after Ubuntu's native credential dialog.
-- [`src/folder_locker/cli.py`](src/folder_locker/cli.py) — CLI entrypoint (`s-locker lock | unlock | open | inspect | status | relock | daemon`).
-- [`integrations/nautilus/folder_locker_ext.py`](integrations/nautilus/folder_locker_ext.py) — `nautilus-python` (Nautilus 4.0/4.1) extension providing the context menu and bottom-right lock emblem.
+- **File Explorer Context Menu:** Right-click any folder (**Lock Folder**) or file (**Lock File**), or right-click a `.locked` vault (**Unlock with S-Locker**). *(On Windows 11, select **Show more options** or hold `Shift + Right-click` for classic Explorer menu items.)*
+- **Native Windows Authentication:** Uses the built-in **Windows Security** credential dialog (`CredUIPromptForWindowsCredentialsW`) when opening or unlocking `.locked` vaults, and a compact Tkinter dialog for setting & confirming a new password.
+- **Any File Type & Size:** Encrypts folders or individual files (`.ppt`, `.docx`, `.pdf`, `.img`, `.jpg`, `.jpeg`, `.exe`, videos) via streaming 64 KiB chunks.
+- **Strong Authenticated Encryption:** Uses **Argon2id** (`PyNaCl` / `libsodium`) and **AES-256-GCM** (`cryptography`).
+- **Temporary Access with Auto Re-Lock:** Double-clicking `<Name>.locked` opens it temporarily after password authentication and **automatically re-locks** when you close the Explorer folder window and any open files inside it, saving any edits back into `<Name>.locked`.
+- **Zero Admin Rights & Zero Idle RAM:** Installs strictly per-user (`HKCU\Software\Classes` and `.venv`), and the background session monitor exits once all unlocked vaults are closed.
 
 ## Requirements
 
-Tested on **Ubuntu 26.04 LTS (GNOME Nautilus 50.2 / `gir1.2-nautilus-4.1`)** with Python 3.11+:
+- Windows 10 or Windows 11
+- **Python 3.11+** (standard Python from python.org, including built-in `tkinter`)
 
-- `python3-nautilus` (system package required so Ubuntu Files can load Python extensions; pulls in `gir1.2-nautilus-4.1`)
-- `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4 & Libadwaita bindings)
-- `cryptography>=45.0.7,<47` and `PyNaCl>=1.5` (installed directly inside `.venv`)
+## Installation (`.venv` only, no admin required)
 
-## Installation
-
-To keep system changes minimal, only `python3-nautilus` is installed via `apt`; all Python dependencies (`cryptography`, `PyNaCl`, and `s-locker`) are installed directly inside `.venv` and user integrations go into `~/.local`:
-
-```bash
-# 1. Install Nautilus Python extension support
-sudo apt update && sudo apt install -y python3-nautilus
-
-# 2. Clone and install everything into an isolated virtual environment (.venv)
-git clone https://github.com/Subh-ss/S-Locker.git
+```powershell
+# 1. Clone the windows branch
+git clone -b windows https://github.com/Subh-ss/S-Locker.git
 cd S-Locker
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install --ignore-installed -e .
 
-# 3. Install context menu, MIME type, padlock badge, and desktop association (~/.local)
-./scripts/install_integrations.sh
-nautilus -q
+# 2. Create an isolated virtual environment and install S-Locker + crypto deps inside .venv
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -e .
+
+# 3. Register File Explorer context menus, .locked icon, and double-click handler (HKCU)
+.\.venv\Scripts\python.exe scripts\install_windows.py
 ```
 
 ## Usage
 
-### In Ubuntu Files (GUI)
-- **Lock a folder:** Right-click any folder -> **Lock Folder** -> enter and confirm password. The folder becomes `<FolderName>.locked` with a bottom-right padlock emblem.
-- **Open temporarily (auto re-locks on exit):** Double-click `<FolderName>.locked` -> enter password. When you exit the folder in Files (and close any opened files from it), it automatically saves edits and re-locks.
-- **Unlock permanently:** Right-click `<FolderName>.locked` -> **Unlock Folder** -> enter password to restore the normal folder.
+### In Windows File Explorer
+- **Lock a folder or file:** Right-click any folder (**Lock Folder**) or file (**Lock File**) -> enter and confirm password. It becomes `<Name>.locked` with a padlock icon.
+- **Open temporarily (auto re-locks on exit):** Double-click `<Name>.locked` -> enter password in the Windows Security prompt. When you close the Explorer folder window (or close the opened file), S-Locker saves any edits and re-locks automatically.
+- **Unlock permanently:** Right-click `<Name>.locked` -> **Unlock with S-Locker** -> enter password to restore the original folder or file.
 
-### From the CLI
-```bash
-# Lock a folder
-s-locker lock ~/Documents/Private
+### From PowerShell / CLI
+```powershell
+# Lock a folder or file
+.\.venv\Scripts\s-locker.exe lock C:\Users\You\Documents\Private
 
-# Open temporarily (re-locks automatically when exited)
-s-locker open ~/Documents/Private.locked
+# Open temporarily (re-locks automatically when closed)
+.\.venv\Scripts\s-locker.exe open C:\Users\You\Documents\Private.locked
 
-# Unlock permanently back to a normal folder
-s-locker unlock ~/Documents/Private.locked
-
-# Inspect public vault metadata
-s-locker inspect ~/Documents/Private.locked
+# Unlock permanently
+.\.venv\Scripts\s-locker.exe unlock C:\Users\You\Documents\Private.locked
 ```
 
 ## Running Tests
 
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+```powershell
+$env:PYTHONPATH="src"
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
 ## Uninstallation
 
-> **Important:** Permanently unlock any `.locked` folders you still need (`Right-click -> Unlock Folder` or `s-locker unlock <folder>.locked`) **before** removing S-Locker.
+> **Important:** Permanently unlock any `.locked` vaults you still need (`Right-click -> Unlock with S-Locker` or `s-locker unlock <item>.locked`) **before** uninstalling S-Locker.
 
 ### Option 1: Uninstall Script (Recommended)
-From inside your cloned `S-Locker` directory:
-
-```bash
-./scripts/uninstall.sh
+```powershell
+cd S-Locker
+.\.venv\Scripts\python.exe scripts\uninstall_windows.py
 cd ..
-rm -rf S-Locker
+Remove-Item -Recurse -Force S-Locker
 ```
 
 ### Option 2: Manual Removal
-If you already deleted the repository or want to remove every piece manually:
-
-```bash
-# 1. Re-lock any active temporary sessions (if CLI is still present)
-s-locker relock --all 2>/dev/null || true
-
-# 2. Remove Nautilus extension, MIME type, desktop launcher, and user binaries
-rm -f ~/.local/share/nautilus-python/extensions/folder_locker_ext.py
-rm -f ~/.local/share/nautilus-python/extensions/s_locker_ext.py
-rm -f ~/.local/share/mime/packages/folder-locker-vault.xml
-rm -f ~/.local/share/applications/org.folderlocker.App.desktop
-rm -f ~/.local/bin/s-locker ~/.local/bin/s-locker-ui ~/.local/bin/folder-locker ~/.local/bin/folder-locker-ui
-
-# 3. Refresh desktop/MIME caches and reload Ubuntu Files
-update-mime-database ~/.local/share/mime
-update-desktop-database ~/.local/share/applications
-nautilus -q
-
-# 4. Remove the project directory and virtual environment
-rm -rf ~/S-Locker ~/Folder-Locker
-
-# 5. Optional: remove the system Nautilus Python package if nothing else uses it
-sudo apt remove -y python3-nautilus && sudo apt autoremove -y
+```powershell
+reg delete "HKCU\Software\Classes\Directory\shell\SLockerLock" /f
+reg delete "HKCU\Software\Classes\*\shell\SLockerLockFile" /f
+reg delete "HKCU\Software\Classes\SLocker.Vault" /f
+reg delete "HKCU\Software\Classes\.locked" /f
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\S-Locker" -ErrorAction SilentlyContinue
 ```
 
 ## License

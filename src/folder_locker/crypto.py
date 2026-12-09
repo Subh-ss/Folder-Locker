@@ -51,9 +51,10 @@ class VaultHeader:
     nonce_prefix: bytes
     folder_name: str
     created_at: int
+    entry_type: str = "dir"
 
     def to_json_bytes(self) -> bytes:
-        payload = {
+        payload: dict[str, object] = {
             "version": self.version,
             "kdf": self.kdf,
             "salt": base64.b64encode(self.salt).decode("ascii"),
@@ -65,12 +66,17 @@ class VaultHeader:
             "folder_name": self.folder_name,
             "created_at": self.created_at,
         }
+        if self.entry_type != "dir":
+            payload["entry_type"] = self.entry_type
         return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
     @classmethod
     def from_json_bytes(cls, raw: bytes) -> "VaultHeader":
         try:
             data = json.loads(raw.decode("utf-8"))
+            entry_type = str(data.get("entry_type", "dir"))
+            if entry_type not in {"dir", "file"}:
+                raise ValueError("Invalid entry_type")
             header = cls(
                 version=int(data["version"]),
                 kdf=str(data["kdf"]),
@@ -82,6 +88,7 @@ class VaultHeader:
                 nonce_prefix=base64.b64decode(data["nonce_prefix"]),
                 folder_name=str(data["folder_name"]),
                 created_at=int(data["created_at"]),
+                entry_type=entry_type,
             )
         except Exception as exc:
             raise VaultFormatError(f"Malformed vault header: {exc}") from exc
@@ -120,6 +127,7 @@ def derive_key(password: str, salt: bytes, opslimit: int, memlimit: int) -> byte
 def create_header(
     folder_name: str,
     *,
+    entry_type: str = "dir",
     opslimit: int = DEFAULT_OPSLIMIT,
     memlimit: int = DEFAULT_MEMLIMIT,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
@@ -136,6 +144,7 @@ def create_header(
         nonce_prefix=os.urandom(NONCE_PREFIX_SIZE),
         folder_name=folder_name,
         created_at=int(time.time()),
+        entry_type=entry_type,
     )
 
 
@@ -153,7 +162,7 @@ def read_header(src: BinaryIO) -> tuple[VaultHeader, bytes]:
     """Read and validate the vault preamble and raw header bytes."""
     magic = src.read(len(MAGIC))
     if magic != MAGIC:
-        raise VaultFormatError("Not a valid folder-locker vault file")
+        raise VaultFormatError("Not a valid S-Locker vault file")
     preamble = src.read(5)
     if len(preamble) != 5:
         raise VaultFormatError("Truncated vault header preamble")
@@ -231,7 +240,6 @@ def decrypt_stream(
             dst.write(plaintext)
 
         if is_final:
-            # Ensure no trailing garbage or unauthenticated data follows final chunk
             if src.read(1):
                 raise VaultFormatError("Unexpected trailing bytes after final chunk")
             break

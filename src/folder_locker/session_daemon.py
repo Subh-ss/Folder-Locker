@@ -1,4 +1,4 @@
-"""Session daemon managing temporary unlocked folders and automatic re-locking on exit."""
+"""Session daemon managing temporary unlocked vaults and automatic re-locking on exit."""
 
 from __future__ import annotations
 
@@ -17,34 +17,46 @@ from pathlib import Path
 from typing import Any
 
 from .crypto import VaultError, VaultHeader, zero_buffer
-from .proc_watch import DEFAULT_FM_PROCESSES, has_active_references, has_inotify_watch
+from .proc_watch import DEFAULT_FM_PROCESSES, has_active_references, has_file_manager_watch
 from .vault import close_temp_session_dir, open_temp_session_dir
 
 
 def default_runtime_dir() -> Path:
-    """Return private runtime directory for sockets and temporary unlocked sessions."""
-    xdg = os.environ.get("XDG_RUNTIME_DIR")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "state"
-    runtime = base / "folder-locker"
+    """Return private per-user runtime directory for daemon state and temp sessions."""
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        runtime = Path(local_app) / "S-Locker"
+    else:
+        xdg = os.environ.get("XDG_RUNTIME_DIR")
+        base = Path(xdg) if xdg else Path.home() / ".local" / "state"
+        runtime = base / "folder-locker"
     runtime.mkdir(parents=True, exist_ok=True)
-    os.chmod(runtime, 0o700)
+    try:
+        os.chmod(runtime, 0o700)
+    except OSError:
+        pass
     return runtime
 
 
 def default_socket_path() -> Path:
-    return default_runtime_dir() / "daemon.sock"
+    """Return socket path (POSIX) or endpoint metadata path (Windows)."""
+    name = "daemon.json" if os.name == "nt" else "daemon.sock"
+    return default_runtime_dir() / name
 
 
 def default_sessions_root() -> Path:
     root = default_runtime_dir() / "sessions"
     root.mkdir(parents=True, exist_ok=True)
-    os.chmod(root, 0o700)
+    try:
+        os.chmod(root, 0o700)
+    except OSError:
+        pass
     return root
 
 
 @dataclass
 class ActiveSession:
-    """Tracks one temporarily unlocked vault directory and its exit state."""
+    """Tracks one temporarily unlocked vault directory/file and its exit state."""
 
     session_id: str
     vault_path: Path
@@ -69,6 +81,7 @@ class ActiveSession:
             "vault_path": str(self.vault_path),
             "unlocked_dir": str(self.unlocked_dir),
             "folder_name": self.header.folder_name,
+            "entry_type": self.header.entry_type,
             "active_views": sorted(self.active_views),
             "saw_view": self.saw_view,
             "opened_at": self.opened_at,
@@ -90,7 +103,10 @@ class SessionManager:
     ) -> None:
         self.sessions_root = (sessions_root or default_sessions_root()).resolve()
         self.sessions_root.mkdir(parents=True, exist_ok=True)
-        os.chmod(self.sessions_root, 0o700)
+        try:
+            os.chmod(self.sessions_root, 0o700)
+        except OSError:
+            pass
         self.exit_grace_seconds = exit_grace_seconds
         self.startup_grace_seconds = startup_grace_seconds
         self.open_file_manager = open_file_manager
@@ -107,11 +123,11 @@ class SessionManager:
         *,
         launch_files: bool | None = None,
     ) -> dict[str, Any]:
-        """Verify password, decrypt vault to temp session dir, and optionally open Files."""
+        """Verify password, decrypt vault to temp session path, and open Explorer/app."""
         resolved_vault = vault_path.resolve()
         session_id = secrets.token_hex(12)
         session_parent = self.sessions_root / session_id
-        unlocked_dir, header, key, fingerprint = open_temp_session_dir(
+        unlocked_target, header, key, fingerprint = open_temp_session_dir(
             resolved_vault,
             password,
             session_parent,
@@ -120,7 +136,7 @@ class SessionManager:
         session = ActiveSession(
             session_id=session_id,
             vault_path=resolved_vault,
-            unlocked_dir=unlocked_dir,
+            unlocked_dir=unlocked_target,
             header=header,
             key=key,
             initial_fingerprint=fingerprint,
@@ -132,14 +148,21 @@ class SessionManager:
 
         should_launch = self.open_file_manager if launch_files is None else launch_files
         if should_launch:
-            self._launch_file_manager(unlocked_dir)
+            self._launch_file_manager(unlocked_target)
 
         return session.to_public_dict()
 
     @staticmethod
-    def _launch_file_manager(target_dir: Path) -> None:
+    def _launch_file_manager(target_path: Path) -> None:
+        if os.name == "nt":
+            if target_path.is_dir():
+                subprocess.Popen(["explorer.exe", str(target_path)])
+            else:
+                os.startfile(str(target_path))  # type: ignore[attr-defined]
+            return
+
         nautilus_bin = shutil.which("nautilus")
-        cmd = [nautilus_bin, "--new-window", str(target_dir)] if nautilus_bin else ["xdg-open", str(target_dir)]
+        cmd = [nautilus_bin, "--new-window", str(target_path)] if nautilus_bin else ["xdg-open", str(target_path)]
         subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
@@ -148,7 +171,6 @@ class SessionManager:
         )
 
     def enter_view(self, path: Path, view_id: str) -> list[str]:
-        """Record that a file manager view has entered a temporary session directory."""
         entered_ids: list[str] = []
         now = time.monotonic()
         with self._lock:
@@ -161,7 +183,6 @@ class SessionManager:
         return entered_ids
 
     def exit_view(self, path: Path, view_id: str) -> list[str]:
-        """Record that a file manager view left a temporary session directory."""
         exited_ids: list[str] = []
         now = time.monotonic()
         with self._lock:
@@ -177,7 +198,7 @@ class SessionManager:
             return [s.to_public_dict() for s in self._sessions.values()]
 
     def relock_session(self, session_id: str) -> dict[str, Any]:
-        """Re-encrypt changes if modified, wipe temp folder, and clear key from RAM."""
+        """Re-encrypt changes if modified, wipe temp folder/file, and clear key from RAM."""
         with self._lock:
             session = self._sessions.get(session_id)
             if session is None:
@@ -213,7 +234,7 @@ class SessionManager:
         return results
 
     def sweep_expired(self) -> list[dict[str, Any]]:
-        """Check open handles/views and automatically re-lock exited sessions."""
+        """Check open handles and file manager windows, re-locking exited sessions."""
         now = time.monotonic()
         to_relock: list[str] = []
 
@@ -225,7 +246,7 @@ class SessionManager:
                 continue
             has_views = bool(session.active_views)
             has_fds = has_active_references(session.unlocked_dir)
-            has_watch = has_inotify_watch(
+            has_watch = has_file_manager_watch(
                 session.unlocked_dir,
                 process_names=self.watch_process_names,
             )
@@ -242,14 +263,11 @@ class SessionManager:
                 if (now - session.last_active_at) >= grace:
                     to_relock.append(session.session_id)
 
-        results: list[dict[str, Any]] = []
-        for sid in to_relock:
-            results.append(self.relock_session(sid))
-        return results
+        return [self.relock_session(sid) for sid in to_relock]
 
 
 class SessionDaemonServer:
-    """UNIX socket JSON-RPC server running SessionManager and its auto-relock monitor."""
+    """Local RPC server (UNIX socket on POSIX, authenticated localhost TCP on Windows)."""
 
     def __init__(
         self,
@@ -267,8 +285,11 @@ class SessionDaemonServer:
         self._server_sock: socket.socket | None = None
         self._had_session = False
         self._idle_since: float | None = None
+        self._auth_token = secrets.token_hex(24)
 
     def _handle_request(self, req: dict[str, Any]) -> dict[str, Any]:
+        if os.name == "nt" and req.get("auth") != self._auth_token:
+            return {"ok": False, "error": "Unauthorized daemon request"}
         action = req.get("action")
         try:
             if action == "ping":
@@ -337,27 +358,38 @@ class SessionDaemonServer:
                     if self._idle_since is None:
                         self._idle_since = now
                     elif (now - self._idle_since) >= self.idle_exit_seconds:
-                        # Exit cleanly when all unlocked sessions are closed so 0 MB stays in RAM
                         self._stop_event.set()
             except Exception:
                 pass
 
     def start(self) -> None:
-        """Start listening on the UNIX socket and monitoring sessions until stopped."""
+        """Start listening for local RPC commands until stopped."""
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(self.socket_path.parent, 0o700)
+        try:
+            os.chmod(self.socket_path.parent, 0o700)
+        except OSError:
+            pass
         if self.socket_path.exists():
             self.socket_path.unlink()
 
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(self.socket_path))
-        os.chmod(self.socket_path, 0o600)
+        if os.name == "nt":
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.bind(("127.0.0.1", 0))
+            port = srv.getsockname()[1]
+            self.socket_path.write_text(
+                json.dumps({"port": port, "auth": self._auth_token}),
+                encoding="utf-8",
+            )
+        else:
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(self.socket_path))
+            os.chmod(self.socket_path, 0o600)
+
         srv.listen(32)
         srv.settimeout(0.5)
         self._server_sock = srv
 
-        monitor = threading.Thread(target=self._monitor_loop, daemon=True)
-        monitor.start()
+        threading.Thread(target=self._monitor_loop, daemon=True).start()
 
         try:
             while not self._stop_event.is_set():
@@ -390,11 +422,22 @@ def send_daemon_request(
     timeout: float = 30.0,
 ) -> dict[str, Any]:
     """Send one JSON-line request to the running SessionDaemonServer."""
-    sock_path = (socket_path or default_socket_path()).resolve()
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+    endpoint = (socket_path or default_socket_path()).resolve()
+    msg = dict(payload)
+
+    if os.name == "nt":
+        info = json.loads(endpoint.read_text(encoding="utf-8"))
+        msg["auth"] = info["auth"]
+        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        connect_arg: Any = ("127.0.0.1", int(info["port"]))
+    else:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connect_arg = str(endpoint)
+
+    with client:
         client.settimeout(timeout)
-        client.connect(str(sock_path))
-        client.sendall(json.dumps(payload).encode("utf-8") + b"\n")
+        client.connect(connect_arg)
+        client.sendall(json.dumps(msg).encode("utf-8") + b"\n")
         buf = bytearray()
         while True:
             chunk = client.recv(65536)
@@ -410,36 +453,43 @@ def send_daemon_request(
 
 
 def ensure_daemon_running(*, socket_path: Path | None = None) -> Path:
-    """Ping the session daemon, or spawn it in the background if not yet running."""
-    sock_path = (socket_path or default_socket_path()).resolve()
+    """Ping the session daemon, or spawn it silently in the background if not yet running."""
+    endpoint = (socket_path or default_socket_path()).resolve()
     try:
-        send_daemon_request({"action": "ping"}, socket_path=sock_path, timeout=1.0)
-        return sock_path
-    except OSError:
+        send_daemon_request({"action": "ping"}, socket_path=endpoint, timeout=1.0)
+        return endpoint
+    except (OSError, ValueError):
         pass
 
+    popen_kwargs: dict[str, Any] = {
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
+    else:
+        popen_kwargs["start_new_session"] = True
+
     subprocess.Popen(
-        [sys.executable, "-m", "folder_locker.cli", "daemon", "--socket", str(sock_path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        [sys.executable, "-m", "folder_locker.cli", "daemon", "--socket", str(endpoint)],
+        **popen_kwargs,
     )
 
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
-        if sock_path.exists():
+        if endpoint.exists():
             try:
-                send_daemon_request({"action": "ping"}, socket_path=sock_path, timeout=1.0)
-                return sock_path
-            except OSError:
+                send_daemon_request({"action": "ping"}, socket_path=endpoint, timeout=1.0)
+                return endpoint
+            except (OSError, ValueError):
                 pass
         time.sleep(0.05)
 
-    raise VaultError("Timed out starting folder-locker session daemon")
+    raise VaultError("Timed out starting S-Locker session daemon")
 
 
 def run_daemon_cli(socket_path: Path | None = None) -> None:
-    """Entrypoint for running the session daemon with clean SIGTERM/SIGINT handling."""
+    """Entrypoint for running the session daemon with clean signal handling."""
     server = SessionDaemonServer(socket_path=socket_path)
 
     def _handle_sig(_signum: int, _frame: Any) -> None:

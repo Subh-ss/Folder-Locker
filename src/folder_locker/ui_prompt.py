@@ -1,191 +1,253 @@
-"""Minimal native GTK4 + Libadwaita password dialog styled like Ubuntu's auth prompt."""
+"""Native Windows password prompt using Windows Security Credential UI + minimal Tkinter."""
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 from pathlib import Path
-
-import gi
-
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from .crypto import InvalidPasswordError, VaultError
 from .session_daemon import ensure_daemon_running, send_daemon_request
 from .vault import inspect_vault, lock_folder, unlock_folder
 
 
-def _build_dialog_copy(action: str, target: Path) -> tuple[str, str, str, bool]:
-    """Return (heading, body, confirm_label, ask_confirm) for lock/unlock/open."""
+def _build_dialog_copy(action: str, target: Path) -> tuple[str, str, bool]:
     if action == "lock":
+        kind = "folder" if target.is_dir() else "file"
         return (
-            "Lock Folder",
-            f"Enter a password to lock “{target.name}”.",
-            "Lock",
+            f"Lock {kind.title()}",
+            f'Enter a password to lock "{target.name}".',
             True,
         )
+    name = inspect_vault(target).folder_name
     if action == "unlock":
-        name = inspect_vault(target).folder_name
         return (
-            "Authentication Required",
-            f"Enter password to permanently unlock “{name}”.",
-            "Authenticate",
+            "S-Locker Authentication",
+            f'Enter password to permanently unlock "{name}".',
             False,
         )
-    name = inspect_vault(target).folder_name
     return (
-        "Authentication Required",
-        f"Enter password to open “{name}”.",
-        "Authenticate",
+        "S-Locker Authentication",
+        f'Enter password to open "{name}".',
         False,
     )
 
 
-class AuthPromptWindow(Adw.ApplicationWindow):
-    """Compact Ubuntu-native authentication dialog with zero extra chrome."""
+def _prompt_windows_security_credential(title: str, message: str) -> str | None:
+    """Invoke Windows's built-in CredUIPromptForWindowsCredentialsW dialog."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
 
-    def __init__(self, app: Adw.Application, action: str, target: Path) -> None:
-        super().__init__(application=app)
-        self.action = action
-        self.target = target.resolve()
-        self.set_resizable(False)
-        self.set_default_size(380, -1)
-        self.set_deletable(True)
+    class CREDUI_INFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("hwndParent", wintypes.HWND),
+            ("pszMessageText", wintypes.LPCWSTR),
+            ("pszCaptionText", wintypes.LPCWSTR),
+            ("hbmBanner", wintypes.HANDLE),
+        ]
 
-        heading, body, confirm_label, ask_confirm = _build_dialog_copy(action, self.target)
-        self.set_title(heading)
+    credui = ctypes.windll.credui
+    ole32 = ctypes.windll.ole32
+    CREDUIWIN_GENERIC = 0x1
+    ERROR_CANCELLED = 1223
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        root.set_margin_top(24)
-        root.set_margin_bottom(20)
-        root.set_margin_start(24)
-        root.set_margin_end(24)
+    info = CREDUI_INFO()
+    info.cbSize = ctypes.sizeof(CREDUI_INFO)
+    info.hwndParent = None
+    info.pszMessageText = message
+    info.pszCaptionText = title
+    info.hbmBanner = None
 
-        header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        icon = Gtk.Image.new_from_icon_name("dialog-password-symbolic")
-        icon.set_pixel_size(40)
-        icon.set_valign(Gtk.Align.START)
-        header_box.append(icon)
+    auth_pkg = wintypes.ULONG(0)
+    out_buf = ctypes.c_void_p()
+    out_size = wintypes.ULONG(0)
+    save = wintypes.BOOL(False)
 
-        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        title_lbl = Gtk.Label(label=heading, xalign=0)
-        title_lbl.add_css_class("title-3")
-        body_lbl = Gtk.Label(label=body, xalign=0, wrap=True, max_width_chars=36)
-        body_lbl.add_css_class("dim-label")
-        text_box.append(title_lbl)
-        text_box.append(body_lbl)
-        header_box.append(text_box)
-        root.append(header_box)
+    res = credui.CredUIPromptForWindowsCredentialsW(
+        ctypes.byref(info),
+        0,
+        ctypes.byref(auth_pkg),
+        None,
+        0,
+        ctypes.byref(out_buf),
+        ctypes.byref(out_size),
+        ctypes.byref(save),
+        CREDUIWIN_GENERIC,
+    )
+    if res == ERROR_CANCELLED:
+        return None
+    if res != 0:
+        raise OSError(f"Windows credential dialog failed (code {res})")
 
-        self.pw_entry = Gtk.PasswordEntry()
-        self.pw_entry.set_show_peek_icon(True)
-        self.pw_entry.set_property("placeholder-text", "Password")
-        self.pw_entry.connect("activate", lambda _w: self._on_submit())
-        root.append(self.pw_entry)
+    try:
+        user_buf = ctypes.create_unicode_buffer(256)
+        user_len = wintypes.DWORD(256)
+        dom_buf = ctypes.create_unicode_buffer(256)
+        dom_len = wintypes.DWORD(256)
+        pw_buf = ctypes.create_unicode_buffer(512)
+        pw_len = wintypes.DWORD(512)
+        ok = credui.CredUnPackAuthenticationBufferW(
+            0,
+            out_buf,
+            out_size,
+            user_buf,
+            ctypes.byref(user_len),
+            dom_buf,
+            ctypes.byref(dom_len),
+            pw_buf,
+            ctypes.byref(pw_len),
+        )
+        if not ok:
+            raise OSError("Failed to unpack Windows credential buffer")
+        return pw_buf.value
+    finally:
+        if out_buf:
+            ole32.CoTaskMemFree(out_buf)
 
-        self.confirm_entry: Gtk.PasswordEntry | None = None
-        if ask_confirm:
-            self.confirm_entry = Gtk.PasswordEntry()
-            self.confirm_entry.set_show_peek_icon(True)
-            self.confirm_entry.set_property("placeholder-text", "Confirm password")
-            self.confirm_entry.connect("activate", lambda _w: self._on_submit())
-            root.append(self.confirm_entry)
 
-        self.error_lbl = Gtk.Label(xalign=0, wrap=True, max_width_chars=36)
-        self.error_lbl.add_css_class("error")
-        self.error_lbl.set_visible(False)
-        root.append(self.error_lbl)
+def _execute_action(action: str, target: Path, password: str) -> None:
+    if action == "lock":
+        lock_folder(target, password)
+    elif action == "unlock":
+        unlock_folder(target, password)
+    elif action == "open":
+        sock = ensure_daemon_running()
+        send_daemon_request(
+            {
+                "action": "open_temp",
+                "vault_path": str(target),
+                "password": password,
+                "launch_files": True,
+            },
+            socket_path=sock,
+        )
 
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        btn_box.set_halign(Gtk.Align.END)
 
-        self.cancel_btn = Gtk.Button(label="Cancel")
-        self.cancel_btn.connect("clicked", lambda _w: self.close())
+def _run_tk_prompt(action: str, target: Path) -> int:
+    """Compact native-themed Tkinter dialog (used for Lock password+confirm and fallback)."""
+    import tkinter as tk
+    from tkinter import ttk
 
-        self.confirm_btn = Gtk.Button(label=confirm_label)
-        self.confirm_btn.add_css_class("suggested-action")
-        self.confirm_btn.connect("clicked", lambda _w: self._on_submit())
+    heading, body, ask_confirm = _build_dialog_copy(action, target)
 
-        btn_box.append(self.cancel_btn)
-        btn_box.append(self.confirm_btn)
-        root.append(btn_box)
+    root = tk.Tk()
+    root.title(heading)
+    root.resizable(False, False)
+    root.attributes("-topmost", True)
 
-        self.set_content(root)
-        self.pw_entry.grab_focus()
+    frame = ttk.Frame(root, padding=20)
+    frame.grid(sticky="nsew")
 
-    def _set_busy(self, busy: bool) -> None:
-        self.pw_entry.set_sensitive(not busy)
-        if self.confirm_entry is not None:
-            self.confirm_entry.set_sensitive(not busy)
-        self.confirm_btn.set_sensitive(not busy)
+    ttk.Label(frame, text=heading, font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
+    ttk.Label(frame, text=body, wraplength=320).grid(row=1, column=0, sticky="w", pady=(4, 12))
 
-    def _show_error(self, message: str) -> None:
-        self.error_lbl.set_label(message)
-        self.error_lbl.set_visible(True)
-        self._set_busy(False)
-        self.pw_entry.grab_focus()
+    ttk.Label(frame, text="Password").grid(row=2, column=0, sticky="w")
+    pw_var = tk.StringVar()
+    pw_entry = ttk.Entry(frame, textvariable=pw_var, show="•", width=34)
+    pw_entry.grid(row=3, column=0, sticky="ew", pady=(2, 8))
 
-    def _on_submit(self) -> None:
-        password = self.pw_entry.get_text()
-        if not password:
-            self._show_error("Password is required.")
+    confirm_var = tk.StringVar()
+    confirm_entry = None
+    row_cursor = 4
+    if ask_confirm:
+        ttk.Label(frame, text="Confirm password").grid(row=row_cursor, column=0, sticky="w")
+        confirm_entry = ttk.Entry(frame, textvariable=confirm_var, show="•", width=34)
+        confirm_entry.grid(row=row_cursor + 1, column=0, sticky="ew", pady=(2, 8))
+        row_cursor += 2
+
+    err_var = tk.StringVar()
+    err_lbl = ttk.Label(frame, textvariable=err_var, foreground="#c42b1c", wraplength=320)
+    err_lbl.grid(row=row_cursor, column=0, sticky="w", pady=(0, 8))
+    row_cursor += 1
+
+    btns = ttk.Frame(frame)
+    btns.grid(row=row_cursor, column=0, sticky="e")
+
+    exit_code = 0
+
+    def _set_busy(busy: bool) -> None:
+        state = "disabled" if busy else "normal"
+        pw_entry.configure(state=state)
+        if confirm_entry is not None:
+            confirm_entry.configure(state=state)
+        ok_btn.configure(state=state)
+
+    def _submit(_event: object = None) -> None:
+        pw = pw_var.get()
+        if not pw:
+            err_var.set("Password is required.")
             return
-        if self.confirm_entry is not None and password != self.confirm_entry.get_text():
-            self._show_error("Passwords do not match.")
+        if ask_confirm and pw != confirm_var.get():
+            err_var.set("Passwords do not match.")
             return
 
-        self.error_lbl.set_visible(False)
-        self._set_busy(True)
+        err_var.set("")
+        _set_busy(True)
 
         def _worker() -> None:
             try:
-                if self.action == "lock":
-                    lock_folder(self.target, password)
-                elif self.action == "unlock":
-                    unlock_folder(self.target, password)
-                elif self.action == "open":
-                    sock = ensure_daemon_running()
-                    send_daemon_request(
-                        {
-                            "action": "open_temp",
-                            "vault_path": str(self.target),
-                            "password": password,
-                            "launch_files": True,
-                        },
-                        socket_path=sock,
-                    )
-                GLib.idle_add(self.close)
+                _execute_action(action, target, pw)
+                root.after(0, root.destroy)
             except InvalidPasswordError:
-                GLib.idle_add(self._show_error, "Incorrect password. Try again.")
+                root.after(0, lambda: (err_var.set("Incorrect password. Try again."), _set_busy(False), pw_entry.focus_set()))
             except VaultError as exc:
-                GLib.idle_add(self._show_error, str(exc))
+                root.after(0, lambda m=str(exc): (err_var.set(m), _set_busy(False)))
             except Exception as exc:
-                GLib.idle_add(self._show_error, f"Operation failed: {exc}")
+                root.after(0, lambda m=str(exc): (err_var.set(f"Operation failed: {m}"), _set_busy(False)))
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    ttk.Button(btns, text="Cancel", command=root.destroy).grid(row=0, column=0, padx=(0, 8))
+    ok_btn = ttk.Button(btns, text="Lock" if action == "lock" else "Authenticate", command=_submit)
+    ok_btn.grid(row=0, column=1)
+
+    pw_entry.bind("<Return>", _submit)
+    if confirm_entry is not None:
+        confirm_entry.bind("<Return>", _submit)
+    root.bind("<Escape>", lambda _e: root.destroy())
+
+    # Center on screen
+    root.update_idletasks()
+    w, h = root.winfo_width(), root.winfo_height()
+    x = (root.winfo_screenwidth() - w) // 2
+    y = (root.winfo_screenheight() - h) // 2
+    root.geometry(f"+{x}+{y}")
+    pw_entry.focus_set()
+    root.mainloop()
+    return exit_code
+
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="folder-locker-ui")
+    parser = argparse.ArgumentParser(prog="s-locker-ui")
     parser.add_argument("action", choices=["lock", "unlock", "open"])
     parser.add_argument("path", type=Path)
     args = parser.parse_args(argv)
 
-    app = Adw.Application(application_id="org.folderlocker.AuthPrompt")
+    target = args.path.resolve()
+    heading, body, ask_confirm = _build_dialog_copy(args.action, target)
 
-    def _on_activate(application: Adw.Application) -> None:
+    # Use built-in Windows Security credential dialog for unlock/open authentication
+    if os.name == "nt" and not ask_confirm:
         try:
-            win = AuthPromptWindow(application, args.action, args.path)
-            win.present()
-        except VaultError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            application.quit()
+            prompt_msg = body
+            while True:
+                pw = _prompt_windows_security_credential(heading, prompt_msg)
+                if pw is None:
+                    return 0
+                try:
+                    _execute_action(args.action, target, pw)
+                    return 0
+                except InvalidPasswordError:
+                    prompt_msg = f"Incorrect password. {body}"
+        except Exception:
+            pass
 
-    app.connect("activate", _on_activate)
-    return app.run(None)
+    return _run_tk_prompt(args.action, target)
 
 
 if __name__ == "__main__":

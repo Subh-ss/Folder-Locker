@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -10,10 +11,8 @@ import time
 import unittest
 from pathlib import Path
 
-from gi.repository import Gio
-
 from folder_locker.crypto import InvalidPasswordError
-from folder_locker.proc_watch import has_active_references, has_inotify_watch
+from folder_locker.proc_watch import has_active_references, has_file_manager_watch
 from folder_locker.session_daemon import (
     SessionDaemonServer,
     SessionManager,
@@ -181,7 +180,10 @@ class SessionDaemonTests(unittest.TestCase):
                 send_daemon_request({"action": "shutdown"}, socket_path=sock_path)
                 thread.join(timeout=3)
 
+    @unittest.skipIf(os.name == "nt", "POSIX inotify test")
     def test_inotify_watch_tracks_open_dir_and_auto_relocks_on_cancel(self) -> None:
+        from gi.repository import Gio
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             folder = root / "Watched"
@@ -205,13 +207,13 @@ class SessionDaemonTests(unittest.TestCase):
                 None,
             )
             try:
-                self.assertTrue(has_inotify_watch(unlocked_dir, process_names={comm_name}))
+                self.assertTrue(has_file_manager_watch(unlocked_dir, process_names={comm_name}))
                 self.assertEqual(manager.sweep_expired(), [])
                 self.assertTrue(unlocked_dir.exists())
             finally:
                 mon.cancel()
 
-            self.assertFalse(has_inotify_watch(unlocked_dir, process_names={comm_name}))
+            self.assertFalse(has_file_manager_watch(unlocked_dir, process_names={comm_name}))
             time.sleep(0.1)
             relocked = manager.sweep_expired()
             self.assertEqual(len(relocked), 1)
