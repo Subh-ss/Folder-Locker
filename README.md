@@ -46,17 +46,18 @@ python3 -m venv --system-site-packages .venv
 # 3. Install context menu, MIME type, padlock badge, and desktop association (~/.local)
 ./scripts/install_integrations.sh
 nautilus -q
+cd ..
 ```
 
 ## Updating an Existing Installation
 
-To update an already-installed copy on your PC (without uninstalling or touching system packages), run this inside your existing `S-Locker` (or `Folder-Locker`) directory:
+To update an already-installed copy on your PC (without uninstalling or touching system packages), run:
 
 ```bash
-git pull origin main && .venv/bin/pip install --ignore-installed -e . && ./scripts/install_integrations.sh && nautilus -q
+cd S-Locker && git pull origin main && .venv/bin/pip install --ignore-installed -e . && ./scripts/install_integrations.sh && nautilus -q && cd ..
 ```
 
-*(After pulling this version once, you can also run `./scripts/update.sh` for future updates.)*
+*(After pulling this version once, you can also run `cd S-Locker && ./scripts/update.sh && cd ..` for future updates.)*
 
 ## Usage
 
@@ -83,7 +84,7 @@ s-locker inspect ~/Documents/Private.locked
 ## Running Tests
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+cd S-Locker && PYTHONPATH=src python3 -m unittest discover -s tests -v && cd ..
 ```
 
 ## Uninstallation
@@ -91,12 +92,8 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 > **Important:** Permanently unlock any `.locked` folders you still need (`Right-click -> Unlock Folder` or `s-locker unlock <folder>.locked`) **before** removing S-Locker.
 
 ### Option 1: Uninstall Script (Recommended)
-From inside your cloned `S-Locker` directory:
-
 ```bash
-./scripts/uninstall.sh
-cd ..
-rm -rf S-Locker
+cd S-Locker && ./scripts/uninstall.sh && cd .. && rm -rf S-Locker
 ```
 
 ### Option 2: Manual Removal
