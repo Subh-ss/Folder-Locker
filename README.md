@@ -33,6 +33,16 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\install_windows.py
 ```
 
+## Updating an Existing Installation
+
+To update an already-installed copy on Windows (without uninstalling or losing File Explorer integration), run this inside your existing `S-Locker` directory in PowerShell:
+
+```powershell
+git pull origin windows; .\.venv\Scripts\pip.exe install -e .; .\.venv\Scripts\python.exe scripts\install_windows.py
+```
+
+*(After pulling this version once, you can also run `.\.venv\Scripts\python.exe scripts\update_windows.py` for future updates.)*
+
 ## Usage
 
 ### In Windows File Explorer
