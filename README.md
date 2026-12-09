@@ -1,126 +1,53 @@
-# S-Locker for Ubuntu
+# S-Locker for Android (`android` branch)
 
-A lightweight, native-feeling Ubuntu folder locker that integrates directly into **Ubuntu Files (GNOME Nautilus)**—adding **Lock Folder** / **Unlock Folder** to the right-click menu, a clean bottom-right padlock emblem on locked folders, and **automatic re-locking when you exit a temporarily opened folder**.
+A lightweight, lag-free native Android **Kotlin APK** combining a **Google Files-style interface**, **ZArchiver-style archive & file management**, and **S-Locker** `FLCKV1` (`Argon2id` + `AES-256-GCM`) folder/file encryption—made for the general public with no terminal required.
+
+> **Cross-platform compatible:** `.locked` vaults created on **Ubuntu (`main`)** or **Windows (`windows`)** unlock in the S-Locker Android app, and vaults locked on Android unlock on Ubuntu and Windows.
 
 ## Features
 
-- **Native Files Context Menu:** Adds **Lock Folder** (and **Unlock Folder** for locked vaults) directly above **Properties** in Ubuntu Files.
-- **Minimal Padlock Emblem:** Displays only a small padlock badge (`emblem-readonly`) in the bottom-right corner of locked folders.
-- **Any File Type & Size:** Encrypts folders containing `.ppt`, `.docx`, `.pdf`, `.img`, `.jpg`, `.jpeg`, `.exe`, videos, dotfiles, and nested subdirectories via streaming 64 KiB chunks.
-- **Strong Authenticated Encryption:** Uses **Argon2id** (`PyNaCl` / `libsodium`) for password key derivation and **AES-256-GCM** (`cryptography`) with per-chunk nonces and authenticated headers.
-- **Temporary Access with Auto Re-Lock:** Double-clicking a `.locked` folder opens it temporarily after password verification and **automatically re-locks** when you leave the folder in Files (waiting safely if a file inside—like a PDF or video—is still open in another app). Any edits made while inside are re-encrypted back into the `.locked` vault.
-- **Zero Idle RAM Footprint:** No persistent background daemon—the temporary session monitor starts only when opening a locked folder and exits cleanly once all sessions re-lock.
+- **Google Files-Style Material 3 UI:** Clean search bar, filter chips (`All`, `Locked`, `Archives`, `Folders`), sort menu (`Name`, `Size`, `Date`), and zero-lag `RecyclerView` listing.
+- **Bottom-Right Padlock Badge:** Every `.locked` vault displays a clean bottom-right padlock badge on its icon.
+- **S-Locker Vault Encryption (`FLCKV1`):** Lock folders or individual files of any type (`.ppt`, `.docx`, `.pdf`, `.img`, `.jpg`, `.jpeg`, `.exe`, videos) with `Argon2id` + chunked streaming `AES-256-GCM`.
+- **Temporary Access with Auto Re-Lock:** Tapping a `.locked` folder opens it after password verification and **automatically saves edits & re-locks** when you navigate back out of the folder (or return from viewing an individual locked file).
+- **ZArchiver-Style Tools:** Create `.zip` archives, inspect/browse `.zip` / `.tar` / `.tar.gz` contents, extract archives, copy, cut/move, rename, delete, and create folders.
+- **Storage Access Framework (SAF) + All Files Access:** Supports `MANAGE_EXTERNAL_STORAGE` for regular storage and SAF (`Browse Folder`) for SD cards, USB OTG pen drives, and OS-permitted app subfolders. *(Note: On Android 14+ after recent security updates, Android's system folder picker restricts direct access to root `Android/data` and `Android/obb` for all non-system apps without Shizuku/root.)*
 
-## Architecture
+## How to Install on Android
 
-- [`src/folder_locker/crypto.py`](src/folder_locker/crypto.py) — Argon2id key derivation (`derive_key`), versioned `FLCKV1` authenticated header, chunked streaming `AES-256-GCM` encryption/decryption, and in-memory key zeroing (`zero_buffer`).
-- [`src/folder_locker/vault.py`](src/folder_locker/vault.py) — Safe `tar` streaming pack/unpack (`lock_folder`, `unlock_folder`), path-traversal protection, tree change fingerprinting, and temporary session lifecycle helpers.
-- [`src/folder_locker/proc_watch.py`](src/folder_locker/proc_watch.py) — Pure-Python `/proc/<pid>/fd`, `/proc/<pid>/cwd`, and Nautilus `inotify` watcher to detect directory exit without prematurely locking open files.
-- [`src/folder_locker/session_daemon.py`](src/folder_locker/session_daemon.py) — UNIX-socket JSON-RPC session manager with automatic exit-based re-lock and idle shutdown (`idle_exit_seconds=5.0`).
-- [`src/folder_locker/ui_prompt.py`](src/folder_locker/ui_prompt.py) — Minimal GTK4 + Libadwaita authentication prompt (`s-locker-ui`) styled after Ubuntu's native credential dialog.
-- [`src/folder_locker/cli.py`](src/folder_locker/cli.py) — CLI entrypoint (`s-locker lock | unlock | open | inspect | status | relock | daemon`).
-- [`integrations/nautilus/folder_locker_ext.py`](integrations/nautilus/folder_locker_ext.py) — `nautilus-python` (Nautilus 4.0/4.1) extension providing the context menu and bottom-right lock emblem.
+### Option 1: Build APK in Android Studio (Easiest for Non-Terminal Users)
+1. Open **Android Studio** -> **Project from Version Control** -> paste `https://github.com/Subh-ss/S-Locker.git` and switch to the **`android`** branch.
+2. Wait for Gradle sync to finish, then click **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
+3. Copy `app/build/outputs/apk/debug/app-debug.apk` to your Android phone (or plug in via USB and click **Run**) and tap it to install.
+4. Open **S-Locker** and tap **Allow All Files Access** when prompted so you can browse and lock folders directly.
 
-## Requirements
+*(Tip: If you want GitHub to build `.apk` files automatically in the **Actions** tab whenever you push, add an Android Gradle workflow in GitHub -> **Actions** or enable **Workflows: Read and write** on your GitHub token.)*
 
-Tested on **Ubuntu 26.04 LTS (GNOME Nautilus 50.2 / `gir1.2-nautilus-4.1`)** with Python 3.11+:
-
-- `python3-nautilus` (system package required so Ubuntu Files can load Python extensions; pulls in `gir1.2-nautilus-4.1`)
-- `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1` (GTK4 & Libadwaita bindings)
-- `cryptography>=45.0.7,<47` and `PyNaCl>=1.5` (installed directly inside `.venv`)
-
-## Installation
-
-To keep system changes minimal, only `python3-nautilus` is installed via `apt`; all Python dependencies (`cryptography`, `PyNaCl`, and `s-locker`) are installed directly inside `.venv` and user integrations go into `~/.local`:
-
+### Option 2: Command Line (Gradle + ADB)
 ```bash
-# 1. Install Nautilus Python extension support
-sudo apt update && sudo apt install -y python3-nautilus
-
-# 2. Clone and install everything into an isolated virtual environment (.venv)
-git clone https://github.com/Subh-ss/S-Locker.git
+# Clone the android branch, build the debug APK, and install over USB (ADB)
+git clone -b android https://github.com/Subh-ss/S-Locker.git
 cd S-Locker
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install --ignore-installed -e .
-
-# 3. Install context menu, MIME type, padlock badge, and desktop association (~/.local)
-./scripts/install_integrations.sh
-nautilus -q
+gradle assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 cd ..
 ```
 
-## Updating an Existing Installation
-
-To update an already-installed copy on your PC (without uninstalling or touching system packages), run:
+## Updating an Existing Build
 
 ```bash
-cd S-Locker && git pull origin main && .venv/bin/pip install --ignore-installed -e . && ./scripts/install_integrations.sh && nautilus -q && cd ..
-```
-
-*(After pulling this version once, you can also run `cd S-Locker && ./scripts/update.sh && cd ..` for future updates.)*
-
-## Usage
-
-### In Ubuntu Files (GUI)
-- **Lock a folder:** Right-click any folder -> **Lock Folder** -> enter and confirm password. The folder becomes `<FolderName>.locked` with a bottom-right padlock emblem.
-- **Open temporarily (auto re-locks on exit):** Double-click `<FolderName>.locked` -> enter password. When you exit the folder in Files (and close any opened files from it), it automatically saves edits and re-locks.
-- **Unlock permanently:** Right-click `<FolderName>.locked` -> **Unlock Folder** -> enter password to restore the normal folder.
-
-### From the CLI
-```bash
-# Lock a folder
-s-locker lock ~/Documents/Private
-
-# Open temporarily (re-locks automatically when exited)
-s-locker open ~/Documents/Private.locked
-
-# Unlock permanently back to a normal folder
-s-locker unlock ~/Documents/Private.locked
-
-# Inspect public vault metadata
-s-locker inspect ~/Documents/Private.locked
-```
-
-## Running Tests
-
-```bash
-cd S-Locker && PYTHONPATH=src python3 -m unittest discover -s tests -v && cd ..
+cd S-Locker && git pull origin android && gradle assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk && cd ..
 ```
 
 ## Uninstallation
 
-> **Important:** Permanently unlock any `.locked` folders you still need (`Right-click -> Unlock Folder` or `s-locker unlock <folder>.locked`) **before** removing S-Locker.
+> **Important:** Unlock any `.locked` folders you still need inside **S-Locker** before uninstalling.
 
-### Option 1: Uninstall Script (Recommended)
-```bash
-cd S-Locker && ./scripts/uninstall.sh && cd .. && rm -rf S-Locker
-```
-
-### Option 2: Manual Removal
-If you already deleted the repository or want to remove every piece manually:
-
-```bash
-# 1. Re-lock any active temporary sessions (if CLI is still present)
-s-locker relock --all 2>/dev/null || true
-
-# 2. Remove Nautilus extension, MIME type, desktop launcher, and user binaries
-rm -f ~/.local/share/nautilus-python/extensions/folder_locker_ext.py
-rm -f ~/.local/share/nautilus-python/extensions/s_locker_ext.py
-rm -f ~/.local/share/mime/packages/folder-locker-vault.xml
-rm -f ~/.local/share/applications/org.folderlocker.App.desktop
-rm -f ~/.local/bin/s-locker ~/.local/bin/s-locker-ui ~/.local/bin/folder-locker ~/.local/bin/folder-locker-ui
-
-# 3. Refresh desktop/MIME caches and reload Ubuntu Files
-update-mime-database ~/.local/share/mime
-update-desktop-database ~/.local/share/applications
-nautilus -q
-
-# 4. Remove the project directory and virtual environment
-rm -rf ~/S-Locker ~/Folder-Locker
-
-# 5. Optional: remove the system Nautilus Python package if nothing else uses it
-sudo apt remove -y python3-nautilus && sudo apt autoremove -y
-```
+- **On Android phone:** Long-press the **S-Locker** app icon -> **App info** -> **Uninstall** (or `adb uninstall com.slocker.app`).
+- **On PC (if you cloned the source):**
+  ```bash
+  rm -rf S-Locker
+  ```
 
 ## License
 

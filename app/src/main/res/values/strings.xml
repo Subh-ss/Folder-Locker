@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">S-Locker</string>
+    <string name="search_hint">Search files &amp; vaults</string>
+    <string name="grant_storage">Allow All Files Access</string>
+    <string name="saf_picker">Browse Folder (SAF / SD / OTG)</string>
+    <string name="chip_all">All</string>
+    <string name="chip_locked">Locked</string>
+    <string name="chip_archives">Archives</string>
+    <string name="chip_folders">Folders</string>
+</resources>

@@ -1,0 +1,4 @@
+<paths>
+    <cache-path name="vault_sessions" path="sessions/" />
+    <external-path name="external_files" path="." />
+</paths>

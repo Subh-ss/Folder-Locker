@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.SLocker" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/sl_primary</item>
+        <item name="colorOnPrimary">@color/sl_on_primary</item>
+    </style>
+</resources>
