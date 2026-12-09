@@ -10,8 +10,10 @@ import time
 import unittest
 from pathlib import Path
 
+from gi.repository import Gio
+
 from folder_locker.crypto import InvalidPasswordError
-from folder_locker.proc_watch import has_active_references
+from folder_locker.proc_watch import has_active_references, has_inotify_watch
 from folder_locker.session_daemon import (
     SessionDaemonServer,
     SessionManager,
@@ -178,6 +180,43 @@ class SessionDaemonTests(unittest.TestCase):
             finally:
                 send_daemon_request({"action": "shutdown"}, socket_path=sock_path)
                 thread.join(timeout=3)
+
+    def test_inotify_watch_tracks_open_dir_and_auto_relocks_on_cancel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "Watched"
+            folder.mkdir()
+            (folder / "doc.pdf").write_bytes(b"%PDF-watched")
+            vault = lock_folder(folder, "WatchPass!")
+
+            comm_name = Path("/proc/self/comm").read_text(encoding="utf-8").strip()
+            manager = SessionManager(
+                sessions_root=root / "sessions",
+                exit_grace_seconds=0.05,
+                startup_grace_seconds=5.0,
+                open_file_manager=False,
+                watch_process_names={comm_name},
+            )
+            session = manager.open_temporary(vault, "WatchPass!")
+            unlocked_dir = Path(session["unlocked_dir"])
+
+            mon = Gio.File.new_for_path(str(unlocked_dir)).monitor_directory(
+                Gio.FileMonitorFlags.NONE,
+                None,
+            )
+            try:
+                self.assertTrue(has_inotify_watch(unlocked_dir, process_names={comm_name}))
+                self.assertEqual(manager.sweep_expired(), [])
+                self.assertTrue(unlocked_dir.exists())
+            finally:
+                mon.cancel()
+
+            self.assertFalse(has_inotify_watch(unlocked_dir, process_names={comm_name}))
+            time.sleep(0.1)
+            relocked = manager.sweep_expired()
+            self.assertEqual(len(relocked), 1)
+            self.assertTrue(relocked[0]["relocked"])
+            self.assertFalse(unlocked_dir.exists())
 
 
 if __name__ == "__main__":

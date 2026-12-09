@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .crypto import VaultError, VaultHeader, zero_buffer
-from .proc_watch import has_active_references
+from .proc_watch import DEFAULT_FM_PROCESSES, has_active_references, has_inotify_watch
 from .vault import close_temp_session_dir, open_temp_session_dir
 
 
@@ -86,6 +86,7 @@ class SessionManager:
         exit_grace_seconds: float = 1.5,
         startup_grace_seconds: float = 10.0,
         open_file_manager: bool = True,
+        watch_process_names: set[str] | None = None,
     ) -> None:
         self.sessions_root = (sessions_root or default_sessions_root()).resolve()
         self.sessions_root.mkdir(parents=True, exist_ok=True)
@@ -93,6 +94,9 @@ class SessionManager:
         self.exit_grace_seconds = exit_grace_seconds
         self.startup_grace_seconds = startup_grace_seconds
         self.open_file_manager = open_file_manager
+        self.watch_process_names = (
+            DEFAULT_FM_PROCESSES if watch_process_names is None else watch_process_names
+        )
         self._lock = threading.RLock()
         self._sessions: dict[str, ActiveSession] = {}
 
@@ -221,11 +225,17 @@ class SessionManager:
                 continue
             has_views = bool(session.active_views)
             has_fds = has_active_references(session.unlocked_dir)
+            has_watch = has_inotify_watch(
+                session.unlocked_dir,
+                process_names=self.watch_process_names,
+            )
 
             with self._lock:
                 if session.session_id not in self._sessions:
                     continue
-                if has_views or has_fds:
+                if has_fds or has_watch:
+                    session.saw_view = True
+                if has_views or has_fds or has_watch:
                     session.last_active_at = now
                     continue
                 grace = self.exit_grace_seconds if session.saw_view else self.startup_grace_seconds

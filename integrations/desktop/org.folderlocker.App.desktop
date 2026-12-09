@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Folder Locker
+Name=S-Locker
 Comment=Unlock and open password-protected folders
-Exec=folder-locker-ui open %f
+Exec=s-locker-ui open %f
 Icon=folder
 Terminal=false
 NoDisplay=true
