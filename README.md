@@ -1,54 +1,32 @@
-# S-Locker for Android (`android` branch)
+# S-Locker for Android
 
-A lightweight, lag-free native Android **Kotlin APK** combining a **Google Files-style interface**, **ZArchiver-style archive & file management**, and **S-Locker** `FLCKV1` (`Argon2id` + `AES-256-GCM`) folder/file encryption—made for the general public with no terminal required.
-
-> **Cross-platform compatible:** `.locked` vaults created on **Ubuntu (`main`)** or **Windows (`windows`)** unlock in the S-Locker Android app, and vaults locked on Android unlock on Ubuntu and Windows.
+A lightweight, easy-to-use Android file manager and folder locker with a **Google Files-style interface**, **ZArchiver-style archive tools**, and strong password encryption compatible with **S-Locker for Ubuntu and Windows**.
 
 ## Features
 
-- **Google Files-Style Material 3 UI:** Clean search bar, filter chips (`All`, `Locked`, `Archives`, `Folders`), sort menu (`Name`, `Size`, `Date`), and zero-lag `RecyclerView` listing.
-- **Bottom-Right Padlock Badge:** Every `.locked` vault displays a clean bottom-right padlock badge on its icon.
-- **S-Locker Vault Encryption (`FLCKV1`):** Lock folders or individual files of any type (`.ppt`, `.docx`, `.pdf`, `.img`, `.jpg`, `.jpeg`, `.exe`, videos) with `Argon2id` + chunked streaming `AES-256-GCM`.
-- **Temporary Access with Auto Re-Lock:** Tapping a `.locked` folder opens it after password verification and **automatically saves edits & re-locks** when you navigate back out of the folder (or return from viewing an individual locked file).
-- **ZArchiver-Style Tools:** Create `.zip` archives, inspect/browse `.zip` / `.tar` / `.tar.gz` contents, extract archives, copy, cut/move, rename, delete, and create folders.
-- **Storage Access Framework (SAF) + All Files Access:** Supports `MANAGE_EXTERNAL_STORAGE` for regular storage and SAF (`Browse Folder`) for SD cards, USB OTG pen drives, and OS-permitted app subfolders. *(Note: On Android 14+ after recent security updates, Android's system folder picker restricts direct access to root `Android/data` and `Android/obb` for all non-system apps without Shizuku/root.)*
+- **Familiar File Manager:** Browse, search, sort, copy, move, rename, and delete files and folders with zero lag.
+- **Lock Folders & Files:** Lock any folder or file (photos, videos, PDFs, docs, PPTs, ZIPs, APKs) with a password. Locked items show a small padlock badge in the bottom-right corner.
+- **Auto Re-Lock on Exit:** Tap any `.locked` folder to open it with your password—when you leave the folder, S-Locker saves any changes and locks it again automatically.
+- **Built-in Archive Tools:** Create `.zip` archives, peek inside `.zip` / `.tar` / `.tar.gz` files, and extract archives in one tap.
+- **Cross-Platform Compatible:** `.locked` vaults created on Ubuntu or Windows open directly in S-Locker on Android (including from USB OTG pen drives), and vice versa.
 
-## How to Install on Android
+## How to Install
 
-### Option 1: Build APK in Android Studio (Easiest for Non-Terminal Users)
-1. Open **Android Studio** -> **Project from Version Control** -> paste `https://github.com/Subh-ss/S-Locker.git` and switch to the **`android`** branch.
-2. Wait for Gradle sync to finish, then click **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-3. Copy `app/build/outputs/apk/debug/app-debug.apk` to your Android phone (or plug in via USB and click **Run**) and tap it to install.
-4. Open **S-Locker** and tap **Allow All Files Access** when prompted so you can browse and lock folders directly.
+1. Open the **[Releases](https://github.com/Subh-ss/S-Locker/releases)** tab on this GitHub page.
+2. Download the latest **`S-Locker.apk`** file onto your Android phone.
+3. Tap the downloaded `.apk` file and choose **Install** *(if Android asks, allow installs from your browser or Files app)*.
+4. Open **S-Locker** and tap **Allow All Files Access** so you can browse and lock your folders.
 
-*(Tip: If you want GitHub to build `.apk` files automatically in the **Actions** tab whenever you push, add an Android Gradle workflow in GitHub -> **Actions** or enable **Workflows: Read and write** on your GitHub token.)*
+> **Note on `Android/data` and `Android/obb`:** Recent Android security updates restrict third-party file managers from accessing system-protected `Android/data` and `Android/obb` folders directly. You can still use **Browse Folder (SAF / SD / OTG)** inside S-Locker for SD cards, USB drives, and any folders Android permits.
 
-### Option 2: Command Line (Gradle + ADB)
-```bash
-# Clone the android branch, build the debug APK, and install over USB (ADB)
-git clone -b android https://github.com/Subh-ss/S-Locker.git
-cd S-Locker
-gradle assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-cd ..
-```
+## How to Update
 
-## Updating an Existing Build
+1. Unlock any `.locked` folders you want to keep accessible if you plan to reinstall, or simply download the newer **`S-Locker.apk`** from the **[Releases](https://github.com/Subh-ss/S-Locker/releases)** tab.
+2. Tap the new `.apk` and choose **Update**—your `.locked` files stay safe.
 
-```bash
-cd S-Locker && git pull origin android && gradle assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk && cd ..
-```
+## How to Uninstall
 
-## Uninstallation
+> **Important:** Unlock any `.locked` folders you still need inside **S-Locker** before uninstalling the app.
 
-> **Important:** Unlock any `.locked` folders you still need inside **S-Locker** before uninstalling.
-
-- **On Android phone:** Long-press the **S-Locker** app icon -> **App info** -> **Uninstall** (or `adb uninstall com.slocker.app`).
-- **On PC (if you cloned the source):**
-  ```bash
-  rm -rf S-Locker
-  ```
-
-## License
-
-MIT
+1. Long-press the **S-Locker** icon on your phone's home screen or app drawer.
+2. Tap **App info** -> **Uninstall**.
