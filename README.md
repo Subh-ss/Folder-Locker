@@ -48,6 +48,16 @@ python3 -m venv --system-site-packages .venv
 nautilus -q
 ```
 
+## Updating an Existing Installation
+
+To update an already-installed copy on your PC (without uninstalling or touching system packages), run this inside your existing `S-Locker` (or `Folder-Locker`) directory:
+
+```bash
+git pull origin main && .venv/bin/pip install --ignore-installed -e . && ./scripts/install_integrations.sh && nautilus -q
+```
+
+*(After pulling this version once, you can also run `./scripts/update.sh` for future updates.)*
+
 ## Usage
 
 ### In Ubuntu Files (GUI)
